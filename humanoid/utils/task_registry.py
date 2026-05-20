@@ -48,25 +48,27 @@ from humanoid.envs.base.legged_robot_config import LeggedRobotCfg, LeggedRobotCf
 # 核心类,用于管理所有训练任务
 class TaskRegistry():
     def __init__(self):
-        self.task_classes = {}  # 存储任务名称→环境类的映射
-        self.env_cfgs = {}  # 存储任务名称→环境配置的映射
-        self.train_cfgs = {}  # 存储任务名称→训练配置的映射
+        self.task_classes = {}  # 存储任务，例如 "x1_dh_stand"，"x1_dh_running",不过本项目只有一个任务x1_dh_stand
+        self.env_cfgs = {}  # 环境的配置
+        self.train_cfgs = {}  # 训练的配置
     
     # 将一个训练任务注册到系统中。例如注册一个"站立"任务,需要提供:
     # - 任务名称(如"stand")
     # - 环境类(定义机器人如何与环境交互)
     # - 环境配置(机器人参数、奖励函数权重等)
     # - 训练配置(PPO算法参数)
+    # 被调用为：task_registry.register( "x1_dh_stand", X1DHStandEnv, X1DHStandCfg(), X1DHStandCfgPPO() )
     def register(self, name: str, task_class: VecEnv, env_cfg: LeggedRobotCfg, train_cfg: LeggedRobotCfgPPO):
+        # 建立三者之间的映射关系，通过名称索引
         self.task_classes[name] = task_class
-        self.env_cfgs[name] = env_cfg
-        self.train_cfgs[name] = train_cfg
+        self.env_cfgs[name] = env_cfg  # 变成了X1DHStandCfg类
+        self.train_cfgs[name] = train_cfg  # 变成了 X1DHStandCfgPPO 类
     
-    # 根据任务名称返回对应的环境类
+    # 根据任务名称返回对应的任务类
     def get_task_class(self, name: str) -> VecEnv:
         return self.task_classes[name]
     
-    # 根据任务名称返回任务的环境配置和训练配置,并将训练配置中的随机种子复制到环境配置中(保证可重复性)
+    # 根据任务名称返回任务的环境配置和训练配置
     def get_cfgs(self, name) -> Tuple[LeggedRobotCfg, LeggedRobotCfgPPO]:
         train_cfg = self.train_cfgs[name]
         env_cfg = self.env_cfgs[name]
@@ -74,7 +76,7 @@ class TaskRegistry():
         env_cfg.seed = train_cfg.seed
         return env_cfg, train_cfg
     
-    # 创建一个训练环境,返回环境和配置
+    # 非常重要的函数，创建一个训练环境,返回环境和配置
     def make_env(self, name, args=None, env_cfg=None) -> Tuple[VecEnv, LeggedRobotCfg]:
         """ Creates an environment either from a registered namme or from the provided config file.
 
@@ -90,29 +92,30 @@ class TaskRegistry():
             isaacgym.VecTaskPython: The created environment
             Dict: the corresponding config file
         """
-        # if no args passed get command line arguments
         # 如果没有传入参数,调用 get_args() 获取命令行参数(如使用CPU还是GPU)
         if args is None:
             args = get_args()
         # 检查任务是否已注册,如果没注册就报错
+        # 此时x1_dh_stand已经在task_classes中了，因为train.py里面的from humanoid.envs import *就已经调用了__init__.py，实现了任务注册
+        # 因此这里命令行必须是python train.py --task x1_dh_stand --headless --num_envs 4096
         if name in self.task_classes:
             task_class = self.get_task_class(name)
         else:
             raise ValueError(f"Task with name: {name} was not registered")
-        # 如果没有传入配置,从注册表中加载
+        # 如果没有传入配置,从注册表中加载（这里确实没有传入）
         if env_cfg is None:
-            # load config files
+            # 从self.env_cfgs取出具体的环境配置env_cfg
             env_cfg, _ = self.get_cfgs(name)
         # 用命令行参数覆盖配置文件中的设置,然后设置随机种子
         env_cfg, _ = update_cfg_from_args(env_cfg, None, args)
-        set_seed(env_cfg.seed)
+        set_seed(env_cfg.seed) # 这里env_cfg.seed是X1DHStandCfg类的seed属性，经过前面几次赋值，变成LeggedRobotCfgPPO.seed了，就是1
 
         # 将配置中的仿真参数(重力、时间步长等)转换为仿真器能接受的格式  (Isaac Gym参数)
-        sim_params = {"sim": class_to_dict(env_cfg.sim)}
+        sim_params = {"sim": class_to_dict(env_cfg.sim)} # X1DHStandCfg.sim
         sim_params = parse_sim_params(args, sim_params)
 
-        # 创建环境实例,传入:
-        # - cfg : 环境配置
+        # 创建环境实例,传入: task_class就是X1DHStandEnv
+        # - cfg : 环境配置(最新的包括命令行输入的)
         # - sim_params : 仿真参数
         # - physics_engine : 物理引擎类型
         # - sim_device : 运行设备(CPU/GPU)
@@ -122,7 +125,7 @@ class TaskRegistry():
                             physics_engine=args.physics_engine,
                             sim_device=args.sim_device,
                             headless=args.headless)
-        self.env_cfg_for_wandb = env_cfg
+        self.env_cfg_for_wandb = env_cfg  # 可以这样直接赋值来 动态新增成员变量
         return env, env_cfg
 
     # 创建算法运行器方法,负责执行PPO等强化学习算法
@@ -154,14 +157,14 @@ class TaskRegistry():
                 raise ValueError("Either 'name' or 'train_cfg' must be not None")
             # 1. 加载训练配置
             # load config files
-            _, train_cfg = self.get_cfgs(name)
+            _, train_cfg = self.get_cfgs(name)  # 就是LeggedRobotCfgPPO
         else:
             if name is not None:
                 print(f"'train_cfg' provided -> Ignoring 'name={name}'")
         # override cfg from args (if specified)
         _, train_cfg = update_cfg_from_args(None, train_cfg, args)
 
-        # 获取当前时间，创建日志
+        # 获取当前时间，创建以日期为名称的训练权重保存文件夹
         current_date_time_str = datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
         if log_root=="default":
             log_root = os.path.join(LEGGED_GYM_ROOT_DIR, 'logs', train_cfg.runner.experiment_name, 'exported_data')
@@ -173,12 +176,13 @@ class TaskRegistry():
         
         # 将配置类转换为字典,合并环境和训练配置
         train_cfg_dict = class_to_dict(train_cfg)
-        env_cfg_dict = class_to_dict(self.env_cfg_for_wandb)
-        all_cfg = {**train_cfg_dict, **env_cfg_dict}
+        env_cfg_dict = class_to_dict(self.env_cfg_for_wandb) # 将环境配置转为字典
+        all_cfg = {**train_cfg_dict, **env_cfg_dict}  # 合并
         
         # 根据配置中的类名动态创建Runner,传入环境、配置、日志目录和设备
-        runner_class = eval(train_cfg_dict["runner_class_name"])
-        runner = runner_class(env, all_cfg, log_dir, device=args.rl_device)
+        runner_class = eval(train_cfg_dict["runner_class_name"])   # ‘DHOnPolicyRunner’
+        # 重要：创建DHOnPolicyRunner实例,传入环境、配置、日志目录和设备，是整个PPO算法的 训练核心控制器
+        runner = runner_class(env, all_cfg, log_dir, device=args.rl_device) 
         # save resume path before creating a new log_dir
         resume = train_cfg.runner.resume
 
@@ -188,6 +192,7 @@ class TaskRegistry():
             resume_path = get_load_path(log_root, load_run=train_cfg.runner.load_run, checkpoint=train_cfg.runner.checkpoint)
             print(f"Loading model from: {resume_path}")
             runner.load(resume_path, load_optimizer=False)
+        # 返回创建的算法对象，训练配置，权重保存目录
         return runner, train_cfg, log_dir
 
 # 创建一个全局的 task_registry 对象,整个程序都可以使用它来注册和获取任务

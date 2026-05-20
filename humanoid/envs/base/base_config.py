@@ -33,22 +33,30 @@
 
 import inspect
 
+# 不同项目的这个类完全相同，宇树H1一摸一样
+# 配置基类，自动实例化嵌套配置类
 class BaseConfig:
     def __init__(self) -> None:
         """ Initializes all member classes recursively. Ignores all namse starting with '__' (buit-in methods)."""
         self.init_member_classes(self)
     
+    # 递归地实例化配置类中的所有嵌套类
+    # 自动将配置文件中定义的嵌套类（如 class env: , class terrain: 等）实例化为对象，方便通过 cfg.env.num_envs 这样的方式访问配置
+    # 派生类的嵌套类也完全生效
     @staticmethod
     def init_member_classes(obj):
         # iterate over all attributes names
+        # 遍历对象的所有属性名
         for key in dir(obj):
             # disregard builtin attributes
             # if key.startswith("__"):
             if key=="__class__":
                 continue
             # get the corresponding attribute object
+            # 获取对应名称的属性对象
             var =  getattr(obj, key)
             # check if it the attribute is a class
+            # 如果属性是一个类（未实例化的类），则实例化它
             if inspect.isclass(var):
                 # instantate the class
                 i_var = var()

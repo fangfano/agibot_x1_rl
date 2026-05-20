@@ -45,4 +45,5 @@ from humanoid.utils.task_registry import task_registry
 # - 环境类 : X1DHStandEnv - 定义机器人行为
 # - 环境配置 : X1DHStandCfg - 定义机器人参数
 # - 训练配置 : X1DHStandCfgPPO - 定义PPO算法参数
+# 在钥匙圈上穿上钥匙，将三个通过任务名称作为索引，关联起来
 task_registry.register( "x1_dh_stand", X1DHStandEnv, X1DHStandCfg(), X1DHStandCfgPPO() )

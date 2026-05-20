@@ -86,7 +86,7 @@ class DHOnPolicyRunner:
         ).to(self.device)
         
         # 创建DHPPO实例,传入网络和算法参数
-        alg_class = eval(self.cfg["algorithm_class_name"])  # PPO
+        alg_class = eval(self.cfg["algorithm_class_name"])  # 传入DHPPO
         self.alg: DHPPO = alg_class(actor_critic, device=self.device, **self.alg_cfg)
         # 保存训练参数
         # 每次迭代每个环境执行多少步(默认24步)
@@ -128,19 +128,19 @@ class DHOnPolicyRunner:
         if self.log_dir is not None and self.writer is None:
             self.writer = SummaryWriter(log_dir=self.log_dir, flush_secs=10)
         # 随机初始化episode长度：让不同环境从不同的episode长度开始,避免同步
-        if init_at_random_ep_len:
+        if init_at_random_ep_len: # False
             self.env.episode_length_buf = torch.randint_like(
                 self.env.episode_length_buf, high=int(self.env.max_episode_length)
             )
         # 获取初始观察
-        # Actor的观察
-        obs = self.env.get_observations()
-        # Critic的观察(特权信息,如真实速度、摩擦系数)，如果没有特权观察,Critic也用普通观察
+        # Actor的观察 普通观察，X1为47维
+        obs = self.env.get_observations()  # BaseTask的get_observations
+        # Critic的观察(特权信息,如真实速度、摩擦系数)，如果没有特权观察,Critic也用普通观察，X1是有特权观察的，维度为73
         privileged_obs = self.env.get_privileged_observations()
         critic_obs = privileged_obs if privileged_obs is not None else obs
         obs, critic_obs = obs.to(self.device), critic_obs.to(self.device)
         
-        # 切换到训练模式，启用dropout等训练特有的行为
+        # 调用的是 PyTorch 框架的内置方法，切换到训练模式，启用dropout等训练特有的行为
         self.alg.actor_critic.train()  # switch to train mode (for dropout for example)
 
         # 初始化记录变量
@@ -159,10 +159,10 @@ class DHOnPolicyRunner:
             self.env.num_envs, dtype=torch.float, device=self.device
         )
 
-        # 计算总迭代次数
+        # 计算总迭代次数 + 20000
         tot_iter = self.current_learning_iteration + num_learning_iterations
 
-        # 外层循环(迭代)
+        # 外层循环(迭代) 共20000轮
         for it in range(self.current_learning_iteration, tot_iter):
             self.it = it
             start = time.time()
@@ -197,7 +197,12 @@ class DHOnPolicyRunner:
                 for i in range(self.num_steps_per_env): # num_steps_per_env = 24
                     # 用当前策略选择动作
                     actions = self.alg.act(obs, critic_obs)
-                    # 执行环境步进
+                    # 执行环境步进，根据x1_dh_stand_config.py:167-170定义，dt = 0.001 即物理仿真步长 = 0.001秒 (1000Hz)
+                    # legged_robot.py:1354定义：
+                    # self.dt = self.cfg.control.decimation * self.sim_params.dt
+                            # = 10 * 0.001
+                            # = 0.01 秒  (10毫秒)
+                    # 即step = 仿真时间前进 0.01 秒 ，策略网络的运行频率是 100Hz
                     # 环境返回:
                     # - obs : 新的观察
                     # - privileged_obs : 特权观察
@@ -407,6 +412,7 @@ class DHOnPolicyRunner:
 
     # 获取推理策略，返回推理函数(用于 play.py 测试)。
     def get_inference_policy(self, device=None):
+        # 切换训练模式为评估模式
         self.alg.actor_critic.eval()  # switch to evaluation mode (dropout for example)
         if device is not None:
             self.alg.actor_critic.to(device)

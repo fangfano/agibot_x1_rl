@@ -154,11 +154,14 @@ def get_load_path(root, load_run=-1, checkpoint=-1):
 
 # 用命令行参数覆盖配置文件中的值
 def update_cfg_from_args(env_cfg, cfg_train, args):
+    # 环境配置相关的
     # seed
     if env_cfg is not None:
         # num envs
         if args.num_envs is not None:
             env_cfg.env.num_envs = args.num_envs
+
+    # 训练算法相关的
     if cfg_train is not None:
         if args.seed is not None:
             cfg_train.seed = args.seed
@@ -178,8 +181,12 @@ def update_cfg_from_args(env_cfg, cfg_train, args):
 
     return env_cfg, cfg_train
 
-# 解析Isaac Gym标准参数 + 自定义训练参数
 
+
+# 解析Isaac Gym标准参数 + 自定义训练参数
+# - 合并参数 ：把自定义参数custom_parameters + Isaac Gym 自带的标准参数（如 --sim_device 、 --physics_engine ）合并
+# - 解析命令行 ：读取 sys.argv （你在终端输入的命令），把字符串转换成结构化的对象
+# ### 最后一起返回 args 
 # python scripts/train.py \
 #     --task=x1_dh_stand \
 #     --headless \
@@ -195,7 +202,6 @@ def update_cfg_from_args(env_cfg, cfg_train, args):
 # args.sim_device_id = 0                 # 对齐后的参数
 # args.physics_engine = gymapi.SIM_PHYSX # Isaac Gym标准参数
 # args.use_gpu = True                    # Isaac Gym标准参数
-
 def get_args():
     custom_parameters = [
         {
@@ -207,7 +213,7 @@ def get_args():
         {
             "name": "--resume",
             "action": "store_true",
-            "default": False,
+            "default": False,           # 默认值
             "help": "Resume training from a checkpoint",
         },
         {
@@ -274,7 +280,6 @@ def get_args():
     # --use_gpu_pipeline    # 是否使用GPU流水线
     # --compute_device_id   # GPU设备ID
     # --subscenes           # 子场景数量
-
     args = gymutil.parse_arguments(
         description="RL Policy", custom_parameters=custom_parameters
     )

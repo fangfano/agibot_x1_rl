@@ -151,7 +151,7 @@ class RolloutStorage:
     def compute_returns(self, last_values, gamma, lam):
         advantage = 0
         # 从后往前计算(动态规划)
-        for step in reversed(range(self.num_transitions_per_env)):
+        for step in reversed(range(self.num_transitions_per_env)): # 从 step=23 倒着算到 step=0，因为优势计算依赖"未来"的信息，动态规划需要从终点开始倒推。
             if step == self.num_transitions_per_env - 1: # 最后一步 step==23
                 next_values = last_values 
             else:

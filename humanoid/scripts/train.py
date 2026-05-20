@@ -35,11 +35,11 @@ from humanoid.envs import *
 from humanoid.utils import get_args, task_registry
 
 def train(args):
-    # 步骤1：创建环境
+    # 步骤1：创建环境对象
     env, env_cfg = task_registry.make_env(name=args.task, args=args)
-    # 步骤2：创建算法Runner（PPO训练器）
+    # 步骤2：创建算法Runner（PPO训练器），这里是自己实现了PPO算法，宇树里面是直接使用的现成的rsl_rl里面的PPO算法
     ppo_runner, train_cfg, log_dir = task_registry.make_alg_runner(env=env, name=args.task, args=args)
-    # 步骤3：开始学习循环
+    # 步骤3：开始学习循环，正式启动训练任务
     ppo_runner.learn(num_learning_iterations=train_cfg.runner.max_iterations, init_at_random_ep_len=False)
 
 if __name__ == '__main__':

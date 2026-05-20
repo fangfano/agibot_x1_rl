@@ -58,35 +58,39 @@ class DHPPO:
                  device='cpu',
                  ):
 
-        self.device = device
+        self.device = device # 计算设备（CPU 或 GPU）
 
-        self.desired_kl = desired_kl
-        self.schedule = schedule
+        self.desired_kl = desired_kl  # 目标 KL 散度 （默认 0.01），用于自适应调整学习率。如果策略更新前后差异太大（KL > 0.01），就降低学习率；反之则提高
+        self.schedule = schedule  # 学习率调度策略 ， "fixed" 表示固定学习率不变，也可以设为 "adaptive" 根据 KL 散度动态调整
         self.learning_rate = learning_rate
 
         # PPO components
-        self.actor_critic: ActorCriticDH = actor_critic
+        self.actor_critic: ActorCriticDH = actor_critic  # 保存传入的神经网络模型（包含 Actor、Critic、State Estimator、Long History CNN）
         self.actor_critic.to(self.device)
-        self.storage = None # initialized later
+        self.storage = None  # 经验回放缓冲区 ，初始为空，后续通过 init_storage() 初始化，用于存储训练数据
         # 两个优化器 : 一个更新主网络,一个专门更新State Estimator
-        self.optimizer = optim.Adam(self.actor_critic.parameters(),
+        # 主优化器 ，更新整个网络（Actor + Critic + Long History），使用 Adam 算法
+        self.optimizer = optim.Adam(self.actor_critic.parameters(), 
                                     lr=learning_rate)
-        self.state_estimator_optimizer = optim.Adam(self.actor_critic.state_estimator.parameters(),
+        # 独立优化器 ，专门更新 State Estimator 子网络，因为它有单独的 MSE 损失
+        self.state_estimator_optimizer = optim.Adam(self.actor_critic.state_estimator.parameters(), 
                                         lr=learning_rate)
-        self.transition = RolloutStorage.Transition()
+        # 单次转移对象 ，用于暂存一步交互数据（观测、动作、奖励等），然后存入 storage
+        self.transition = RolloutStorage.Transition() 
 
-        # PPO parameters
-        self.clip_param = clip_param
+        # PPO 核心超参数
+        # PPO 裁剪参数 （默认 0.2），限制策略更新幅度。如果新策略与旧策略的比率超出 [1-0.2, 1+0.2] ，就裁剪掉，防止策略突变
+        self.clip_param = clip_param 
         self.num_learning_epochs = num_learning_epochs
-        self.num_mini_batches = num_mini_batches
-        self.value_loss_coef = value_loss_coef
-        self.entropy_coef = entropy_coef
-        self.gamma = gamma
-        self.lam = lam
-        self.max_grad_norm = max_grad_norm
-        self.use_clipped_value_loss = use_clipped_value_loss
-        self.num_short_obs = self.actor_critic.num_short_obs
-        self.lin_vel_idx = lin_vel_idx
+        self.num_mini_batches = num_mini_batches  # 类似深度学习中的 batch size
+        self.value_loss_coef = value_loss_coef  # 价值损失系数 （默认 1.0），Critic 网络的损失在总损失中的权重
+        self.entropy_coef = entropy_coef  # 熵系数 （默认 0.0），鼓励探索的权重。熵越大策略越随机，设为 0 表示不鼓励探索
+        self.gamma = gamma # 折扣因子 （默认 0.998），决定未来奖励的重要性。越接近 1，机器人越"有远见"
+        self.lam = lam # GAE 的 λ 参数 （默认 0.95），广义优势估计的平滑系数，平衡偏差和方差
+        self.max_grad_norm = max_grad_norm # 梯度裁剪阈值 （默认 1.0），限制梯度的最大范数，防止梯度爆炸
+        self.use_clipped_value_loss = use_clipped_value_loss # 是否使用裁剪的价值损失 （默认 True），PPO-Clip 的标准做法，限制 Critic 更新幅度
+        self.num_short_obs = self.actor_critic.num_short_obs  # 短期观测维度，从 actor_critic 中获取，用于后续计算
+        self.lin_vel_idx = lin_vel_idx # 线速度在特权观测中的索引位置 （默认 45），用于从观测中提取真实线速度，计算 State Estimator 的 MSE 损失
 
     def init_storage(self, num_envs, num_transitions_per_env, actor_obs_shape, critic_obs_shape, action_shape):
         self.storage = RolloutStorage(num_envs, num_transitions_per_env, actor_obs_shape, critic_obs_shape, action_shape, None, self.device)
@@ -124,7 +128,7 @@ class DHPPO:
             self.transition.rewards += self.gamma * torch.squeeze(self.transition.values * infos['time_outs'].unsqueeze(1).to(self.device), 1)
 
         # Record the transition
-        # 3. 添加到RolloutStorage
+        # 3. 将数据添加到RolloutStorage
         self.storage.add_transitions(self.transition)
 
         # 4. 清空transition,准备下一步
